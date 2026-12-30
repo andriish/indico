@@ -65,16 +65,22 @@ def link_system_fonts(target_dir):
     """Create links to the system fonts, named like the files in indico_fonts.
 
     The fonts are searched by file name anywhere inside `SYSTEM_FONT_DIR`,
-    since every Linux distribution uses different subdirectories.
+    since every Linux distribution uses different subdirectories. Symlinked
+    directories are searched as well, and the links point to the resolved files.
     """
     available = {}
-    for path, _dirs, filenames in os.walk(config.SYSTEM_FONT_DIR):
+    visited = set()
+    for path, dirs, filenames in os.walk(config.SYSTEM_FONT_DIR, followlinks=True):
+        if (real_path := os.path.realpath(path)) in visited:
+            dirs.clear()  # avoid symlink cycles
+            continue
+        visited.add(real_path)
         for filename in filenames:
             available.setdefault(filename, os.path.join(path, filename))
     missing = []
     for name, candidates in SYSTEM_FONTS.items():
         if source := next((available[c] for c in candidates if c in available), None):
-            os.symlink(source, os.path.join(target_dir, name))
+            os.symlink(os.path.realpath(source), os.path.join(target_dir, name))
         else:
             missing.append(candidates[0])
     if missing:

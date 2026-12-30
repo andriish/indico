@@ -266,8 +266,11 @@ class LatexRunner:
 
     def _run_latex_podman(self, source_file, log_file, podman_config: PodmanConfig):
         font_dir = os.path.join(self.source_dir, 'fonts')
-        # without indico_fonts this is a directory with links to the system fonts
-        font_dir = os.readlink(font_dir) if os.path.islink(font_dir) else config.SYSTEM_FONT_DIR
+        if os.path.islink(font_dir):
+            font_mounts = [os.readlink(font_dir)]
+        else:
+            # without indico_fonts this is a directory with links to system fonts in various locations
+            font_mounts = sorted({os.path.dirname(os.readlink(f.path)) for f in os.scandir(font_dir)})
         font_cache = os.path.join(config.CACHE_DIR, 'fontconfig')
         if not os.path.exists(font_cache):
             os.mkdir(font_cache)
@@ -281,7 +284,7 @@ class LatexRunner:
             '--network', 'none',
             '-v', f'{font_cache}:/var/cache/fontconfig',
             '-v', f'{self.source_dir}:/workdir',
-            '-v', f'{font_dir}:{font_dir}:ro',
+            *(arg for path in font_mounts for arg in ('-v', f'{path}:{path}:ro')),
             '-v', f'{texmf_cnf_local}:{texmf_container_path}:ro',
             *podman_config.run_args,
             podman_config.image,
