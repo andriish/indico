@@ -37,7 +37,7 @@ from indico.core.config import config
 from indico.core.limiter import make_rate_limiter
 from indico.core.logger import Logger
 from indico.core.marshmallow import mm
-from indico.legacy.pdfinterface.base import escape
+from indico.legacy.pdfinterface.base import escape, link_system_fonts
 from indico.modules.events.abstracts.models.abstracts import AbstractReviewingState, AbstractState
 from indico.modules.events.abstracts.models.reviews import AbstractAction
 from indico.modules.events.abstracts.settings import BOACorrespondingAuthorType, boa_settings
@@ -265,7 +265,12 @@ class LatexRunner:
             self._run_latex_local(source_file, log_file)
 
     def _run_latex_podman(self, source_file, log_file, podman_config: PodmanConfig):
-        font_dir = os.readlink(os.path.join(self.source_dir, 'fonts'))
+        font_dir = os.path.join(self.source_dir, 'fonts')
+        if os.path.islink(font_dir):
+            font_mounts = [os.readlink(font_dir)]
+        else:
+            # without indico_fonts this is a directory with links to system fonts in various locations
+            font_mounts = sorted({os.path.dirname(os.readlink(f.path)) for f in os.scandir(font_dir)})
         font_cache = os.path.join(config.CACHE_DIR, 'fontconfig')
         if not os.path.exists(font_cache):
             os.mkdir(font_cache)
@@ -279,7 +284,7 @@ class LatexRunner:
             '--network', 'none',
             '-v', f'{font_cache}:/var/cache/fontconfig',
             '-v', f'{self.source_dir}:/workdir',
-            '-v', f'{font_dir}:{font_dir}:ro',
+            *(arg for path in font_mounts for arg in ('-v', f'{path}:{path}:ro')),
             '-v', f'{texmf_cnf_local}:{texmf_container_path}:ro',
             *podman_config.run_args,
             podman_config.image,
@@ -355,8 +360,17 @@ class LatexRunner:
         with codecs.open(source_filename, 'wb', encoding='utf-8') as f:
             f.write(source)
 
-        with as_file(res_files('indico_fonts')) as font_dir:
-            os.symlink(font_dir, os.path.join(self.source_dir, 'fonts'))
+        font_link = os.path.join(self.source_dir, 'fonts')
+        try:
+            font_files = res_files('indico_fonts')
+        except ModuleNotFoundError:
+            if not config.SYSTEM_FONT_DIR:
+                raise
+            os.mkdir(font_link)
+            link_system_fonts(font_link)
+        else:
+            with as_file(font_files) as font_dir:
+                os.symlink(font_dir, font_link)
         return source_filename, target_filename
 
     def run(self, template_name, **kwargs):

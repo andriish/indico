@@ -775,6 +775,16 @@ LaTeX
 
     Default: ``False``
 
+.. data:: SYSTEM_FONT_DIR
+
+    The absolute path of a directory containing the fonts of the operating
+    system, usually ``'/usr/share/fonts'``. If set, these fonts are used for
+    PDFs when the ``indico-fonts`` package is not installed. If the package is
+    installed, it always takes priority and this setting has no effect.
+    The fonts may be located in any subdirectory.
+
+    Default: ``None``
+
 .. data:: LATEX_RATE_LIMIT
 
     Applies a rate limit to public endpoints that generate PDFs using LaTeX
